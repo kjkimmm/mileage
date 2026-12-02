@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#00603a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Mileage Log</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain, trustworthy, built for glancing at in a car
+   IDEA: a highway guide sign over an odometer
+   PICTURE: the live route map, large, under the sign
+   COLOUR and TYPE: highway green, road-line yellow accent; Overpass (Highway Gothic heir)
+   LAYOUT: sign, map, controls, fixed tab bar; one column on phones */
+:root{color-scheme:light dark;--bg:light-dark(#eef0ec,#0c120f);--card:light-dark(#fff,#151d19);--ink:light-dark(#0e1411,#e9efe9);--mut:light-dark(#5b665f,#98a69c);--line:light-dark(#d6dbd5,#26322b);--g:#00603a;--g2:light-dark(#00603a,#2fa66e);--y:#ffc72c;--red:#c62828}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+.num{font-family:"Overpass Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+main{max-width:760px;margin:0 auto;padding:calc(10px + env(safe-area-inset-top)) 12px 12px}
+section[hidden]{display:none}
+.sign{background:var(--g);color:#fff;border-radius:14px;padding:6px}
+.sign>div{border:2.5px solid #fff;border-radius:10px;padding:12px 16px 10px}
+.big{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.big b{font:800 clamp(52px,17vw,88px)/1 "Overpass Mono",monospace;letter-spacing:-.02em}
+.big span{font-weight:800;font-size:20px}
+.row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px;border-top:2px solid rgba(255,255,255,.35);padding-top:8px}
+.row3 small{display:block;font-size:13px;opacity:.85}.row3 b{font:600 20px/1.2 "Overpass Mono",monospace}
+.fig{position:relative;height:min(44vh,420px);min-height:260px;margin:10px 0;border-radius:12px;overflow:hidden;background:var(--card);border:1px solid var(--line)}
+.fig>.map,.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.follow{position:absolute;right:10px;bottom:10px;z-index:500}
+.gps{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--mut)}
+.dot{width:11px;height:11px;border-radius:50%;background:#999;flex:none}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0}
+label{font-size:14px;color:var(--mut);display:block;margin-bottom:4px}
+input,select,textarea{font:inherit;font-size:16px;width:100%;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:10px}
+button{font:inherit;font-weight:700;min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+.go{background:var(--g);color:#fff;border-color:var(--g);font-size:20px;flex:2}
+.go.pause{background:var(--y);color:#111;border-color:var(--y)}
+.stop{background:var(--red);color:#fff;border-color:var(--red);font-size:20px;flex:1}
+.btns{display:flex;gap:10px;margin-top:10px}.btns button:disabled{opacity:.4}
+.wrap{display:flex;gap:8px;flex-wrap:wrap}
+h1{font-size:30px;line-height:1.05;margin:6px 0 10px;font-weight:800}h2{font-size:20px;margin:0 0 8px}
+.tot{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.tot div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
+.tot small{color:var(--mut);font-size:13px;display:block}.tot b{font:600 22px/1.2 "Overpass Mono",monospace}
+@media(max-width:520px){.tot{grid-template-columns:repeat(2,minmax(0,1fr))}.grid2{grid-template-columns:1fr}}
+.trow{display:flex;align-items:stretch;padding:0;margin:6px 0;overflow:hidden}
+.trow.on{border-color:var(--g2);box-shadow:inset 4px 0 0 var(--g2)}
+.ck{display:flex;align-items:center;justify-content:center;width:54px;flex:none;margin:0;border-right:1px solid var(--line);cursor:pointer}
+.ck input,.inl input{width:22px;height:22px;min-height:0;padding:0;accent-color:#00603a}
+.inl{display:flex;gap:8px;align-items:center;margin:0;color:var(--ink);font-size:15px}
+.selbar{position:sticky;top:0;z-index:5;box-shadow:0 6px 14px rgba(0,0,0,.08)}
+.selbar .wrap button{flex:1;padding:8px 10px;font-size:15px;min-width:max-content}
+.pdfb{background:var(--g);color:#fff;border-color:var(--g)}.pdfb:disabled{opacity:.4}
+.trip{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;flex:1;width:100%;text-align:left;font-weight:400;margin:0;padding:12px 14px;border:0;border-radius:0;background:none}
+.trip b{font-weight:700}.trip .num{font-weight:600;font-size:18px;text-align:right}.trip small{color:var(--mut);font-size:13px}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:99px;background:var(--y);color:#111;margin-left:6px}
+table{width:100%;border-collapse:collapse;font-size:15px}td{padding:7px 0;border-bottom:1px solid var(--line);vertical-align:top}td:first-child{color:var(--mut);width:38%;padding-right:10px}
+code{overflow-wrap:anywhere;font-size:13px}
+.ok{color:var(--g2);font-weight:700}.bad{color:var(--red);font-weight:700}
+.empty{color:var(--mut);text-align:center;padding:30px 10px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:1000}
+nav button{flex:1;border:0;border-radius:0;background:none;min-height:60px;color:var(--mut)}
+nav button[aria-current=true]{color:var(--g2);box-shadow:inset 0 3px 0 var(--g2)}
+#toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;z-index:2000;max-width:90vw;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.on{opacity:1}
+.note{font-size:13px;color:var(--mut)}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+</style></head><body>
+<main>
+<section id="v-drive">
+  <div class="sign"><div>
+    <div class="big"><b class="num" id="miles">0.00</b><span>MILES</span></div>
+    <div class="row3">
+      <div><small>Drive time</small><b id="mtime">0:00</b></div>
+      <div><small>Elapsed</small><b id="etime">0:00</b></div>
+      <div><small>Speed</small><b id="spd">– mph</b></div>
+    </div>
+  </div></div>
+  <div class="fig" id="dfig"><div class="map" id="map"></div><button class="follow" id="follow" aria-pressed="true">Following</button></div>
+  <div class="gps"><span class="dot" id="gdot"></span><span id="gtxt">GPS off — tap Start to begin</span></div>
+  <div class="card">
+    <div class="grid2">
+      <div><label for="purpose">Purpose</label><select id="purpose"><option>Business</option><option>Personal</option><option>Medical</option><option>Charity</option><option>Commute</option><option>Other</option></select></div>
+      <div><label for="notes">Notes</label><input id="notes" placeholder="Client visit, errand…" autocomplete="off"></div>
+    </div>
+    <div class="btns"><button class="go" id="go">Start trip</button><button class="stop" id="stop" disabled>Stop</button></div>
+    <p class="note" id="wake">Keep this screen open while driving. Phones pause GPS for web pages when the screen locks.</p>
+  </div>
+</section>
+
+<section id="v-trips" hidden>
+  <h1>Trip log</h1>
+  <div class="tot" id="tot"></div>
+  <div class="wrap" style="margin:10px 0"><button id="csvAll">Export log (CSV)</button><button id="bak">Backup all (JSON)</button><button type="button" id="restoreBtn">Restore backup</button><input type="file" id="restore" accept=".json,application/json" hidden></div>
+  <div class="card selbar">
+    <div class="wrap"><button data-pick="month">This month</button><button data-pick="last">Last month</button><button data-pick="year">This year</button><button data-pick="all">All</button><button data-pick="none">Clear</button></div>
+    <div class="wrap" style="align-items:center;justify-content:space-between;margin-top:10px">
+      <span id="selinfo" class="num" style="font-weight:600">Tick trips to combine</span>
+      <label class="inl"><input type="checkbox" id="perTrip" checked> Page per trip</label>
+      <button class="pdfb" id="pdfSel" disabled>Export PDF report</button>
+    </div>
+  </div>
+  <div id="list"></div>
+</section>
+
+<section id="v-detail" hidden>
+  <div class="wrap" style="justify-content:space-between;align-items:center"><button id="back">← Trips</button><span id="dstat"></span></div>
+  <h1 id="dtitle"></h1>
+  <div class="fig"><div class="map" id="dmap"></div></div>
+  <div class="card"><table id="dtab"></table></div>
+  <div class="card">
+    <div class="grid2">
+      <div><label for="dpur">Purpose</label><select id="dpur"><option>Business</option><option>Personal</option><option>Medical</option><option>Charity</option><option>Commute</option><option>Other</option></select></div>
+      <div><label for="dnote">Notes</label><input id="dnote" autocomplete="off"></div>
+    </div>
+    <p class="note">Purpose and notes can be edited. The integrity hash covers only the GPS points and timestamps, so it stays valid.</p>
+  </div>
+  <div class="wrap"><button class="pdfb" id="xpdf">PDF report</button><button id="xgpx">GPX</button><button id="xcsv">CSV</button><button id="xjson">JSON (verifiable)</button><button id="del" style="color:var(--red)">Delete trip</button></div>
+</section>
+
+<section id="v-verify" hidden>
+  <h1>Verify a trip file</h1>
+  <div class="card">
+    <p style="margin-top:0">Load a trip JSON or a full backup exported from this app. Every GPS point is re-hashed in order (SHA-256 chain); any edited point, time, or deleted fix breaks the chain from that spot on. Distance is recomputed from raw coordinates.</p>
+    <input type="file" id="vfile" accept=".json,application/json">
+  </div>
+  <div id="vout"></div>
+</section>
+</main>
+<nav><button data-v="drive" aria-current="true">Drive</button><button data-v="trips">Trips</button><button data-v="verify">Verify</button></nav>
+<div id="toast" role="status"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MI=1609.344, MAXACC=50;
+const mi=m=>(m/MI).toFixed(m/MI<100?2:1);
+const dur=ms=>{const s=Math.max(0,Math.round(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h?`${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}`:`${m}:${String(x).padStart(2,'0')}`};
+const dDate=t=>new Date(t).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'});
+const dTime=t=>new Date(t).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit',second:'2-digit'});
+const iso=t=>new Date(t).toISOString();
+const ll=p=>`${p.la.toFixed(6)}, ${p.lo.toFixed(6)}`;
+function hav(a,b){const R=6371008.8,r=Math.PI/180,dA=(b.la-a.la)*r,dO=(b.lo-a.lo)*r;const x=Math.sin(dA/2)**2+Math.cos(a.la*r)*Math.cos(b.la*r)*Math.sin(dO/2)**2;return 2*R*Math.asin(Math.min(1,Math.sqrt(x)))}
+let tt;function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),2800)}
+
+/* ---------- storage (IndexedDB) ---------- */
+const rq=r=>new Promise((res,rej)=>{r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const dbp=new Promise((res,rej)=>{const r=indexedDB.open('mileage-log',1);r.onupgradeneeded=()=>r.result.createObjectStore('trips',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const store=m=>dbp.then(d=>d.transaction('trips',m).objectStore('trips'));
+const DB={all:()=>store('readonly').then(s=>rq(s.getAll())),put:t=>store('readwrite').then(s=>rq(s.put(t))),del:id=>store('readwrite').then(s=>rq(s.delete(id)))};
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+
+/* ---------- integrity hash chain ---------- */
+async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+const f=(v,n)=>v==null?'':Number(v).toFixed(n);
+const pline=p=>[p.t,f(p.la,7),f(p.lo,7),f(p.a,1),f(p.al,1),f(p.s,2),p.g,p.hb?1:0].join(',');
+async function chain(t){let h=await sha('trip|'+t.id+'|'+t.startedAt);const hs=[];for(const p of t.points){h=await sha(h+'|'+pline(p));hs.push(h)}return{hs,final:h}}
+function recompute(pts){let m=0;for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];if(a.g===b.g&&!b.hb)m+=hav(a,b)}return m}
+
+/* ---------- maps ---------- */
+const hasL=()=>typeof L!=='undefined';
+function mkMap(el){if(!hasL())return null;const m=L.map(el);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(m);m.setView([39.5,-98.35],4);return m}
+function svgRoute(el,pts){const W=el.clientWidth||300,H=el.clientHeight||260;if(!pts.length){el.innerHTML='<p class="empty">Map unavailable offline — route will draw here.</p>';return}
+ let a=Infinity,b=-Infinity,c=Infinity,d=-Infinity;for(const p of pts){a=Math.min(a,p.lo);b=Math.max(b,p.lo);c=Math.min(c,p.la);d=Math.max(d,p.la)}
+ const k=Math.cos((c+d)/2*Math.PI/180),sx=(b-a)*k||1e-4,sy=(d-c)||1e-4,s=Math.min((W-30)/sx,(H-30)/sy);
+ const X=p=>15+((p.lo-a)*k)*s+((W-30)-sx*s)/2,Y=p=>H-15-(p.la-c)*s-((H-30)-sy*s)/2;
+ const segs={};for(const p of pts)(segs[p.g]=segs[p.g]||[]).push(`${X(p).toFixed(1)},${Y(p).toFixed(1)}`);
+ const st=pts[0],en=pts[pts.length-1];
+ el.innerHTML=`<svg viewBox="0 0 ${W} ${H}">${Object.values(segs).map(s=>`<polyline points="${s.join(' ')}" fill="none" stroke="#00603a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}<circle cx="${X(st)}" cy="${Y(st)}" r="6" fill="#2fa66e" stroke="#fff" stroke-width="2"/><circle cx="${X(en)}" cy="${Y(en)}" r="6" fill="#c62828" stroke="#fff" stroke-width="2"/></svg>`}
+function drawTrip(map,layer,el,pts){if(!map){svgRoute(el,pts);return layer}
+ if(layer)layer.remove();const g=L.layerGroup().addTo(map);const segs={};for(const p of pts)(segs[p.g]=segs[p.g]||[]).push([p.la,p.lo]);
+ Object.values(segs).forEach(s=>L.polyline(s,{color:'#00603a',weight:5,opacity:.9}).addTo(g));
+ if(pts.length){L.circleMarker([pts[0].la,pts[0].lo],{radius:7,color:'#fff',weight:2,fillColor:'#2fa66e',fillOpacity:1}).addTo(g).bindTooltip('Start '+dTime(pts[0].t));
+  const e=pts[pts.length-1];L.circleMarker([e.la,e.lo],{radius:7,color:'#fff',weight:2,fillColor:'#c62828',fillOpacity:1}).addTo(g).bindTooltip('End '+dTime(e.t));
+  map.fitBounds(L.latLngBounds(pts.map(p=>[p.la,p.lo])).pad(.15),{maxZoom:17})}
+ return g}
+
+/* ---------- recording ---------- */
+let trip=null,watchId=null,running=false,runStart=0,wake=null,timer=null,dirty=0,follow=true,lastSpd=null;
+let dmap=null,dline=null,dseg=null,dme=null,dfoll=0;
+function newTrip(){const t=Date.now();return{id:'T'+t.toString(36).toUpperCase(),status:'active',startedAt:t,endedAt:null,purpose:$('#purpose').value,notes:$('#notes').value.trim(),points:[],meters:0,movingMs:0,activeMs:0,seg:0,rejected:0,device:navigator.userAgent}}
+const activeMs=()=>trip?trip.activeMs+(running?Date.now()-runStart:0):0;
+function saveActive(){if(trip){dirty=0;DB.put(trip).catch(()=>toast('Could not save — storage full?'))}}
+function gpsUI(acc,msg){const d=$('#gdot');d.style.background=acc==null?'#999':acc<=15?'#2fa66e':acc<=MAXACC?'#ffc72c':'#c62828';
+ $('#gtxt').textContent=msg||(`GPS ±${Math.round(acc)} m`+(trip?` · ${trip.points.length} points`+(trip.rejected?` · ${trip.rejected} weak fixes skipped`:''):''))}
+function onPos(pos){const c=pos.coords;gpsUI(c.accuracy);
+ if(!running||!trip)return;
+ const p={t:pos.timestamp||Date.now(),la:+c.latitude.toFixed(7),lo:+c.longitude.toFixed(7),a:+c.accuracy.toFixed(1),al:c.altitude==null?null:+c.altitude.toFixed(1),s:(c.speed==null||isNaN(c.speed))?null:+c.speed.toFixed(2),g:trip.seg};
+ lastSpd=p.s;
+ if(p.a>MAXACC){trip.rejected++;return}
+ const pts=trip.points,last=pts[pts.length-1];
+ if(last&&last.g===p.g){const d=hav(last,p),dt=p.t-last.t;if(dt<=0)return;
+  if(d/(dt/1000)>70){trip.rejected++;return}
+  if(d<Math.max(10,p.a*.75)){if(dt<60000){liveMarker(p);return}p.hb=1}
+  else{trip.meters+=d;if(dt<120000||d/(dt/1000)>1)trip.movingMs+=dt}}
+ pts.push(p);dirty++;if(dirty>=10)saveActive();liveAdd(p);render()}
+function onErr(e){if(e.code===1){if(running)pause();const framed=window.top!==window.self;
+  gpsUI(null,framed||!window.isSecureContext?'Location is blocked in this preview. Open the app from its https:// link in Safari or Chrome.':'Location permission denied. Turn it on in Settings → Privacy → Location Services for your browser.');return}
+ gpsUI(null,'GPS signal lost, retrying…')}
+function liveMarker(p){if(!dmap)return;const at=[p.la,p.lo];if(!dme)dme=L.circleMarker(at,{radius:8,color:'#fff',weight:3,fillColor:'#1a73e8',fillOpacity:1}).addTo(dmap);else dme.setLatLng(at);if(follow){if(dfoll++===0)dmap.setView(at,16);else dmap.panTo(at)}}
+function liveAdd(p){if(!dmap){svgRoute($('#map'),trip.points);return}
+ if(!dseg||dseg.g!==p.g){dseg={g:p.g,line:L.polyline([],{color:'#00603a',weight:5}).addTo(dline)}}
+ dseg.line.addLatLng([p.la,p.lo]);liveMarker(p)}
+function liveReset(){dseg=null;dfoll=0;if(dline)dline.clearLayers();if(dme){dme.remove();dme=null}if(!dmap)$('#map').innerHTML='';
+ if(trip&&trip.points.length){for(const p of trip.points)liveAdd(p)}}
+async function lockOn(){try{if('wakeLock' in navigator){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>{wake=null;wakeUI()})}}catch(e){wake=null}wakeUI()}
+function wakeUI(){$('#wake').textContent=running?(wake?'Screen is being kept awake while recording. Keep this page open in front.':'Keep this page open with the screen on — the phone pauses GPS for web pages when locked.'):'Keep this screen open while driving. Phones pause GPS for web pages when the screen locks.'}
+function start(){if(!('geolocation' in navigator)){toast('This browser has no location access');return}
+ if(!window.isSecureContext)toast('GPS needs an https:// address — see setup notes');
+ if(!trip){trip=newTrip();liveReset()}else if(trip.points.length&&trip.points[trip.points.length-1].g===trip.seg)trip.seg++;
+ running=true;runStart=Date.now();
+ watchId=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+ gpsUI(null,'Finding GPS…');lockOn();clearInterval(timer);timer=setInterval(render,1000);saveActive();render()}
+function pause(){if(!running)return;running=false;trip.activeMs+=Date.now()-runStart;if(watchId!=null)navigator.geolocation.clearWatch(watchId);watchId=null;
+ clearInterval(timer);if(wake){wake.release().catch(()=>{});wake=null}saveActive();gpsUI(null,'Paused — GPS off');render()}
+let stopArm=0;
+async function stop(){if(!trip)return;
+ if(Date.now()-stopArm>3000){stopArm=Date.now();toast('Tap Stop again to end the trip');return}
+ stopArm=0;pause();
+ if(trip.points.length<2){await DB.del(trip.id);trip=null;toast('Trip had no GPS points — discarded');liveReset();render();return}
+ trip.status='done';trip.endedAt=trip.points[trip.points.length-1].t;trip.purpose=$('#purpose').value;trip.notes=$('#notes').value.trim();
+ trip.hash=(await chain(trip)).final;await DB.put(trip);
+ toast(`Saved ${mi(trip.meters)} mi trip`);trip=null;$('#notes').value='';liveReset();gpsUI(null,'GPS off — tap Start to begin');render();refreshList()}
+function render(){const m=trip?trip.meters:0;$('#miles').textContent=mi(m);$('#mtime').textContent=dur(trip?trip.movingMs:0);$('#etime').textContent=dur(activeMs());
+ $('#spd').textContent=running&&lastSpd!=null?`${Math.round(lastSpd*2.23694)} mph`:'– mph';
+ const g=$('#go');g.textContent=running?'Pause':trip?'Resume':'Start trip';g.classList.toggle('pause',running);$('#stop').disabled=!trip;wakeUI()}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&running&&!wake)lockOn();if(document.visibilityState==='hidden'&&trip)saveActive()});
+window.addEventListener('pagehide',()=>{if(trip){if(running){trip.activeMs+=Date.now()-runStart;runStart=Date.now()}saveActive()}});
+$('#go').onclick=()=>running?pause():start();
+$('#stop').onclick=stop;
+$('#follow').onclick=e=>{follow=!follow;e.target.textContent=follow?'Following':'Follow me';e.target.setAttribute('aria-pressed',follow)};
+['purpose','notes'].forEach(id=>$('#'+id).addEventListener('change',()=>{if(trip){trip.purpose=$('#purpose').value;trip.notes=$('#notes').value.trim();saveActive()}}));
+
+/* ---------- trips list ---------- */
+let trips=[],cur=null,dMap=null,dLayer=null;
+async function refreshList(){trips=(await DB.all()).filter(t=>t.status==='done').sort((a,b)=>b.startedAt-a.startedAt);
+ const now=new Date(),wk=Date.now()-7*864e5,mo=new Date(now.getFullYear(),now.getMonth(),1).getTime(),yr=new Date(now.getFullYear(),0,1).getTime();
+ const sum=fn=>trips.filter(fn).reduce((s,t)=>s+t.meters,0);
+ $('#tot').innerHTML=[['Last 7 days',sum(t=>t.startedAt>=wk)],['This month',sum(t=>t.startedAt>=mo)],['This year',sum(t=>t.startedAt>=yr)],['Business, this year',sum(t=>t.startedAt>=yr&&t.purpose==='Business')]].map(([l,v])=>`<div><small>${l}</small><b>${mi(v)}</b> <small style="display:inline">mi</small></div>`).join('');
+ for(const id of [...sel])if(!trips.some(t=>t.id===id))sel.delete(id);
+ renderRows()}
+let sel=new Set();
+function renderRows(){
+ $('#list').innerHTML=trips.length?trips.map(t=>`<div class="trow card${sel.has(t.id)?' on':''}"><label class="ck"><input type="checkbox" data-ck="${esc(t.id)}" aria-label="Select trip" ${sel.has(t.id)?'checked':''}></label><button class="trip" data-id="${esc(t.id)}"><b>${esc(dDate(t.startedAt))}<span class="tag">${esc(t.purpose)}</span></b><span class="num">${mi(t.meters)} mi</span><small>${esc(dTime(t.startedAt))} → ${esc(dTime(t.endedAt))}${t.notes?' · '+esc(t.notes):''}</small><small class="num">${dur(t.movingMs)}</small></button></div>`).join(''):'<p class="empty">No trips yet. Record one from the Drive tab.</p>';
+ selUI()}
+function selUI(){const s=trips.filter(t=>sel.has(t.id));$('#selinfo').textContent=s.length?`${s.length} trip${s.length>1?'s':''} · ${mi(s.reduce((a,t)=>a+t.meters,0))} mi`:'Tick trips to combine';$('#pdfSel').disabled=!s.length}
+$('#list').onclick=e=>{const b=e.target.closest('[data-id]');if(b)openTrip(b.dataset.id)};
+$('#list').onchange=e=>{const c=e.target.closest('[data-ck]');if(!c)return;c.checked?sel.add(c.dataset.ck):sel.delete(c.dataset.ck);c.closest('.trow').classList.toggle('on',c.checked);selUI()};
+document.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{const k=b.dataset.pick,n=new Date(),y=n.getFullYear(),m=n.getMonth();
+ const rng={month:[new Date(y,m,1),new Date(y,m+1,1)],last:[new Date(y,m-1,1),new Date(y,m,1)],year:[new Date(y,0,1),new Date(y+1,0,1)],all:[0,Infinity],none:[0,0]}[k];
+ sel=new Set(trips.filter(t=>t.startedAt>=+rng[0]&&t.startedAt<+rng[1]).map(t=>t.id));renderRows();if(k!=='none'&&!sel.size)toast('No trips in that range')});
+$('#pdfSel').onclick=()=>{const list=trips.filter(t=>sel.has(t.id));if(!list.length)return;
+ const a=list.reduce((x,t)=>Math.min(x,t.startedAt),Infinity),b=list.reduce((x,t)=>Math.max(x,t.startedAt),0),d=loc;
+ exportPdf(list,$('#perTrip').checked,list.length===1?fn(list[0])+'.pdf':`mileage-report_${d(a)}_to_${d(b)}.pdf`)};
+
+/* ---------- PDF reports ---------- */
+const PW=612,PH=792,PM=44,CW=PW-2*PM;
+const T=s=>String(s??'').replace(/[    ]/g,' ').replace(/[–—]/g,'-').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/→/g,'to').replace(/[^\x20-\x7e\xa0-\xff]/g,'');
+function pHead(doc,title,sub){doc.setFillColor(0,96,58);doc.rect(0,0,PW,70,'F');doc.setDrawColor(255);doc.setLineWidth(1.5);doc.roundedRect(8,8,PW-16,54,6,6,'S');doc.setLineWidth(.5);
+ doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(19);doc.text(T(title),PM,36);doc.setFont('helvetica','normal');doc.setFontSize(10);doc.text(doc.splitTextToSize(T(sub),CW)[0]||'',PM,53);doc.setTextColor(20);return 96}
+const room=(doc,y,need)=>{if(y+need>PH-50){doc.addPage();return 54}return y};
+function boxes(doc,y,items){const n=items.length,g=10,w=(CW-g*(n-1))/n;items.forEach(([k,v],i)=>{const x=PM+i*(w+g);doc.setFillColor(238,242,237);doc.roundedRect(x,y,w,50,5,5,'F');
+ doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.setTextColor(90);doc.text(T(k),x+10,y+17);doc.setFont('helvetica','bold');doc.setFontSize(16);doc.setTextColor(20);doc.text(T(v),x+10,y+38)});return y+64}
+function kv(doc,y,rows,lw=140){doc.setFontSize(9.5);for(const [k,v,mono] of rows){doc.setFont(mono?'courier':'helvetica','normal');const L=doc.splitTextToSize(T(v),CW-lw);y=room(doc,y,L.length*12+10);
+ doc.setFont('helvetica','normal');doc.setTextColor(95);doc.text(T(k),PM,y);doc.setTextColor(20);doc.setFont(mono?'courier':'helvetica',mono?'normal':'bold');doc.text(L,PM+lw,y);
+ const ly=y+(L.length-1)*12+6;doc.setDrawColor(222);doc.line(PM,ly,PW-PM,ly);y=ly+14}return y+4}
+function h2(doc,y,txt,note){y=room(doc,y,70);doc.setFont('helvetica','bold');doc.setFontSize(12.5);doc.setTextColor(20);doc.text(T(txt),PM,y);if(note){doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.setTextColor(110);doc.text(T(note),PW-PM,y,{align:'right'})}return y+16}
+function table(doc,y,cols,rows,boldLast){const head=()=>{doc.setFillColor(232,237,231);doc.rect(PM,y-11,CW,16,'F');doc.setFont('helvetica','bold');doc.setFontSize(8.5);doc.setTextColor(55);let x=PM;for(const c of cols){doc.text(T(c.h),c.r?x+c.w-5:x+5,y,{align:c.r?'right':'left'});x+=c.w}y+=17};
+ y=room(doc,y,44);head();
+ rows.forEach((r,i)=>{const b=boldLast&&i===rows.length-1;doc.setFont('helvetica',b?'bold':'normal');doc.setFontSize(8.5);const cells=cols.map((c,j)=>doc.splitTextToSize(T(r[j]),c.w-10));const h=Math.max(...cells.map(c=>c.length))*10.5+5;
+  if(y+h>PH-50){doc.addPage();y=54;head();doc.setFont('helvetica',b?'bold':'normal');doc.setFontSize(8.5)}
+  doc.setTextColor(20);let x=PM;cols.forEach((c,j)=>{doc.text(cells[j],c.r?x+c.w-5:x+5,y,{align:c.r?'right':'left'});x+=c.w});
+  doc.setDrawColor(b?120:225);doc.line(PM,y+h-12,PW-PM,y+h-12);y+=h});return y+8}
+function routePdf(doc,P,x,y,w,h){doc.setFillColor(246,248,245);doc.setDrawColor(205);doc.roundedRect(x,y,w,h,6,6,'FD');if(P.length<2)return;
+ let a=Infinity,b=-Infinity,c=Infinity,d=-Infinity;for(const p of P){a=Math.min(a,p.lo);b=Math.max(b,p.lo);c=Math.min(c,p.la);d=Math.max(d,p.la)}
+ const k=Math.cos((c+d)/2*Math.PI/180),sx=Math.max((b-a)*k,1e-5),sy=Math.max(d-c,1e-5),s=Math.min((w-40)/sx,(h-40)/sy),ox=x+(w-sx*s)/2,oy=y+h-(h-sy*s)/2;
+ const X=p=>ox+(p.lo-a)*k*s,Y=p=>oy-(p.la-c)*s;
+ const step=Math.max(1,Math.ceil(P.length/1500));doc.setDrawColor(0,96,58);doc.setLineWidth(2.4);doc.setLineCap('round');doc.setLineJoin('round');
+ let prev=P[0];for(let i=step;i<P.length+step-1;i+=step){const q=P[Math.min(i,P.length-1)];if(q.g===prev.g)doc.line(X(prev),Y(prev),X(q),Y(q));prev=q;if(i>=P.length-1)break}
+ doc.setLineWidth(1.5);doc.setDrawColor(255);const e=P[P.length-1];doc.setFillColor(47,166,110);doc.circle(X(P[0]),Y(P[0]),5,'FD');doc.setFillColor(198,40,40);doc.circle(X(e),Y(e),5,'FD');
+ const ptPerMi=s/111320*MI,want=w/5/ptPerMi,nice=[.05,.1,.25,.5,1,2,5,10,20,50,100,200].reduce((p,v)=>v<=want?v:p,.05),bl=nice*ptPerMi;
+ doc.setDrawColor(40);doc.setLineWidth(1.2);doc.line(x+12,y+h-12,x+12+bl,y+h-12);doc.line(x+12,y+h-16,x+12,y+h-8);doc.line(x+12+bl,y+h-16,x+12+bl,y+h-8);
+ doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(60);doc.text(`${nice} mi`,x+16+bl,y+h-9);doc.text('North up  -  green = start, red = end',x+w-10,y+14,{align:'right'});doc.setLineWidth(.5)}
+function tripPdf(doc,t,ok,first){if(!first)doc.addPage();const P=t.points,s=P[0],e=P[P.length-1];
+ let y=pHead(doc,`Trip report - ${dDate(t.startedAt)}`,`${t.purpose}${t.notes?'  |  '+t.notes:''}`);
+ y=boxes(doc,y,[['Distance',mi(t.meters)+' mi'],['Drive time',dur(t.movingMs)],['Start',dTime(t.startedAt)],['End',dTime(t.endedAt)]]);
+ routePdf(doc,P,PM,y,CW,220);y+=240;
+ const avg=t.movingMs?t.meters/(t.movingMs/1000)*2.23694:0,top=Math.max(0,...P.map(p=>p.s||0))*2.23694;
+ y=kv(doc,y,[['Purpose',t.purpose],['Notes',t.notes||'-'],['Start time',`${dDate(t.startedAt)}, ${dTime(t.startedAt)}   (UTC ${iso(t.startedAt)})`],['End time',`${dDate(t.endedAt)}, ${dTime(t.endedAt)}   (UTC ${iso(t.endedAt)})`],
+  ['Start GPS',`${ll(s)}   (accuracy ±${Math.round(s.a)} m)`],['End GPS',`${ll(e)}   (accuracy ±${Math.round(e.a)} m)`],['Distance',`${mi(t.meters)} mi  (${(t.meters/1000).toFixed(2)} km), measured point-to-point from GPS`],
+  ['Drive / recording time',`${dur(t.movingMs)} moving  /  ${dur(t.activeMs)} recorded`],['Speed',`${avg.toFixed(1)} mph average while moving, ${top.toFixed(0)} mph top (GPS)`],
+  ['GPS points',`${P.length} recorded${t.rejected?`, ${t.rejected} low-accuracy fixes discarded`:''}`],['Integrity',ok?'Verified: SHA-256 hash chain matches every recorded GPS point and timestamp':'WARNING: recorded GPS data does not match its hash'],['Trip ID',t.id,true],['SHA-256',t.hash||'',true]]);
+ const n=Math.min(40,P.length),idx=[...new Set(Array.from({length:n},(_,i)=>Math.round(i*(P.length-1)/Math.max(1,n-1))))];
+ y=h2(doc,y+4,'GPS checkpoints',P.length>n?`${idx.length} of ${P.length} points shown; full log in CSV/JSON export`:'All recorded points');
+ table(doc,y,[{h:'#',w:34,r:1},{h:'Local time',w:96},{h:'UTC timestamp',w:146},{h:'Latitude',w:72,r:1},{h:'Longitude',w:78,r:1},{h:'± m',w:44,r:1},{h:'mph',w:54,r:1}],
+  idx.map(i=>{const p=P[i];return[i+1,dTime(p.t),iso(p.t),p.la.toFixed(6),p.lo.toFixed(6),Math.round(p.a),p.s==null?'-':(p.s*2.23694).toFixed(0)]}))}
+async function buildPdf(list,perTrip){const doc=new window.jspdf.jsPDF({unit:'pt',format:'letter'});list=[...list].sort((a,b)=>a.startedAt-b.startedAt);
+ const ok=await Promise.all(list.map(async t=>(await chain(t)).final===t.hash&&Math.abs(recompute(t.points)-t.meters)<1));
+ if(list.length===1)tripPdf(doc,list[0],ok[0],true);
+ else{const f=list[0],l=list[list.length-1],M=list.reduce((a,t)=>a+t.meters,0),D=list.reduce((a,t)=>a+t.movingMs,0);
+  let y=pHead(doc,'Mileage report',`${dDate(f.startedAt)} to ${dDate(l.startedAt)}  |  ${list.length} trips`);
+  y=boxes(doc,y,[['Trips',String(list.length)],['Total miles',mi(M)],['Drive time',dur(D)],['Business miles',mi(list.filter(t=>t.purpose==='Business').reduce((a,t)=>a+t.meters,0))]]);
+  const by={};list.forEach(t=>{const b=by[t.purpose]=by[t.purpose]||{n:0,m:0,d:0};b.n++;b.m+=t.meters;b.d+=t.movingMs});
+  y=h2(doc,y,'By purpose');y=table(doc,y,[{h:'Purpose',w:224},{h:'Trips',w:100,r:1},{h:'Miles',w:100,r:1},{h:'Drive time',w:100,r:1}],Object.entries(by).map(([k,v])=>[k,v.n,mi(v.m),dur(v.d)]));
+  const c5=p=>`${p.la.toFixed(5)}, ${p.lo.toFixed(5)}`;
+  y=h2(doc,y+6,'Trip log','Coordinates are GPS start and end points');
+  y=table(doc,y,[{h:'Date',w:62},{h:'Time',w:80},{h:'From (GPS)',w:90},{h:'To (GPS)',w:90},{h:'Purpose / notes',w:106},{h:'Miles',w:44,r:1},{h:'Drive',w:52,r:1}],
+   list.map(t=>[new Date(t.startedAt).toLocaleDateString(),`${dTime(t.startedAt)} - ${dTime(t.endedAt)}`,c5(t.points[0]),c5(t.points[t.points.length-1]),t.purpose+(t.notes?': '+t.notes:''),mi(t.meters),dur(t.movingMs)]).concat([['Total','','','',`${list.length} trips`,mi(M),dur(D)]]),true);
+  const bad=list.filter((t,i)=>!ok[i]);y=room(doc,y,30);doc.setFont('helvetica','bold');doc.setFontSize(9.5);doc.setTextColor(bad.length?198:0,bad.length?40:96,bad.length?40:58);
+  doc.text(T(bad.length?`WARNING: ${bad.length} trip(s) failed the integrity check: ${bad.map(t=>t.id).join(', ')}`:`Integrity: all ${list.length} trips verified against their SHA-256 GPS hash chains.`),PM,y);
+  if(perTrip)list.forEach((t,i)=>tripPdf(doc,t,ok[i],false))}
+ const n=doc.getNumberOfPages(),gen=`Generated ${new Date().toLocaleString()} by Mileage Log from on-device GPS records`;
+ for(let i=1;i<=n;i++){doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(7.5);doc.setTextColor(130);doc.text(T(gen),PM,PH-24);doc.text(`Page ${i} of ${n}`,PW-PM,PH-24,{align:'right'})}
+ return doc}
+async function exportPdf(list,perTrip,name){if(!(window.jspdf&&window.jspdf.jsPDF)){toast('PDF tool didn’t load — connect to the internet and reload');return}
+ toast('Building PDF…');try{const doc=await buildPdf(list,perTrip);dl(name,doc.output('blob'),'application/pdf');toast('PDF ready')}catch(err){console.error(err);toast('Could not build the PDF')}}
+async function openTrip(id){cur=trips.find(t=>t.id===id);if(!cur)return;show('detail');const t=cur,P=t.points;
+ $('#dtitle').textContent=`${mi(t.meters)} mi · ${dDate(t.startedAt)}`;$('#dpur').value=t.purpose;$('#dnote').value=t.notes||'';
+ const maxS=Math.max(0,...P.map(p=>p.s||0)),avg=t.movingMs?t.meters/(t.movingMs/1000):0;
+ const rows=[['Start',`${dTime(t.startedAt)}<br><code>${iso(t.startedAt)}</code>`],['End',`${dTime(t.endedAt)}<br><code>${iso(t.endedAt)}</code>`],['Start GPS',`<span class="num">${ll(P[0])}</span>`],['End GPS',`<span class="num">${ll(P[P.length-1])}</span>`],
+  ['Distance',`<span class="num">${mi(t.meters)} mi</span> (${(t.meters/1000).toFixed(2)} km)`],['Drive time',`<span class="num">${dur(t.movingMs)}</span>`],['Recording time',`<span class="num">${dur(t.activeMs)}</span>`],
+  ['Avg moving speed',`<span class="num">${(avg*2.23694).toFixed(1)} mph</span>`],['Top speed (GPS)',`<span class="num">${(maxS*2.23694).toFixed(0)} mph</span>`],['GPS points',`${P.length} kept · ${t.rejected||0} weak fixes skipped`],['Trip ID',`<code>${esc(t.id)}</code>`],['SHA-256 chain',`<code>${esc(t.hash||'')}</code>`]];
+ $('#dtab').innerHTML=rows.map(([a,b])=>`<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+ $('#dstat').textContent='Checking…';$('#dstat').className='';
+ requestAnimationFrame(()=>{if(!dMap)dMap=mkMap($('#dmap'));if(dMap)dMap.invalidateSize();dLayer=drawTrip(dMap,dLayer,$('#dmap'),P)});
+ const c=await chain(t),okD=Math.abs(recompute(P)-t.meters)<1;const ok=c.final===t.hash&&okD;
+ if(cur===t){$('#dstat').textContent=ok?'✓ Integrity verified':'✗ Data does not match hash';$('#dstat').className=ok?'ok':'bad'}}
+$('#back').onclick=()=>{show('trips')};
+$('#dpur').onchange=$('#dnote').onchange=async()=>{if(!cur)return;cur.purpose=$('#dpur').value;cur.notes=$('#dnote').value.trim();await DB.put(cur);toast('Updated');refreshList()};
+let delArm=0;$('#del').onclick=async()=>{if(!cur)return;if(Date.now()-delArm>3000){delArm=Date.now();toast('Tap Delete again to permanently remove this trip');return}
+ await DB.del(cur.id);cur=null;toast('Trip deleted');await refreshList();show('trips')};
+
+/* ---------- exports ---------- */
+function dl(name,text,type){const u=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+const loc=t=>{const d=new Date(t),z=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`};
+const fn=t=>{const d=new Date(t.startedAt),z=n=>String(n).padStart(2,'0');return `trip-${loc(t.startedAt)}-${z(d.getHours())}${z(d.getMinutes())}`};
+const xml=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&apos;'}[c]));
+function gpx(t){const segs={};t.points.forEach(p=>(segs[p.g]=segs[p.g]||[]).push(p));
+ return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Mileage Log" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${xml(t.purpose+' — '+dDate(t.startedAt))}</name><desc>${xml(`${mi(t.meters)} mi; drive time ${dur(t.movingMs)}; ${t.notes||''}; sha256 ${t.hash}`)}</desc><time>${iso(t.startedAt)}</time></metadata>\n<trk><name>${xml(t.id)}</name>\n`+
+ Object.values(segs).map(s=>'<trkseg>\n'+s.map(p=>`<trkpt lat="${p.la}" lon="${p.lo}">${p.al!=null?`<ele>${p.al}</ele>`:''}<time>${iso(p.t)}</time><desc>accuracy ${p.a} m${p.s!=null?`, speed ${p.s} m/s`:''}</desc></trkpt>`).join('\n')+'\n</trkseg>\n').join('')+'</trk>\n</gpx>\n'}
+const csvq=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+async function pointsCsv(t){const {hs}=await chain(t);return 'trip_id,timestamp_utc,unix_ms,latitude,longitude,accuracy_m,altitude_m,speed_mph,segment,heartbeat,chain_hash\n'+t.points.map((p,i)=>[t.id,iso(p.t),p.t,p.la,p.lo,p.a,p.al??'',p.s==null?'':(p.s*2.23694).toFixed(1),p.g,p.hb?1:0,hs[i]].join(',')).join('\n')+'\n'}
+async function tripJson(t){const {hs}=await chain(t);return JSON.stringify({format:'mileage-log/1',exportedAt:iso(Date.now()),hashScheme:"h0=sha256('trip|'+id+'|'+startedAt); hN=sha256(h(N-1)+'|'+t,lat(7dp),lon(7dp),acc(1dp),alt(1dp),speed(2dp),segment,heartbeat)",
+ trip:{...t,startedAtUtc:iso(t.startedAt),endedAtUtc:iso(t.endedAt),miles:+(t.meters/MI).toFixed(3),points:t.points.map((p,i)=>({...p,h:hs[i]}))}},null,1)}
+$('#xpdf').onclick=()=>cur&&exportPdf([cur],false,fn(cur)+'.pdf');
+$('#xgpx').onclick=()=>cur&&dl(fn(cur)+'.gpx',gpx(cur),'application/gpx+xml');
+$('#xcsv').onclick=async()=>cur&&dl(fn(cur)+'.csv',await pointsCsv(cur),'text/csv');
+$('#xjson').onclick=async()=>cur&&dl(fn(cur)+'.json',await tripJson(cur),'application/json');
+$('#csvAll').onclick=()=>{if(!trips.length){toast('No trips to export');return}
+ const h='date,start_utc,end_utc,start_local,end_local,start_lat,start_lon,end_lat,end_lon,miles,drive_time,recording_time,purpose,notes,gps_points,trip_id,sha256\n';
+ dl('mileage-log.csv',h+[...trips].reverse().map(t=>{const a=t.points[0],b=t.points[t.points.length-1];return[new Date(t.startedAt).toLocaleDateString(),iso(t.startedAt),iso(t.endedAt),dTime(t.startedAt),dTime(t.endedAt),a.la,a.lo,b.la,b.lo,(t.meters/MI).toFixed(2),dur(t.movingMs),dur(t.activeMs),t.purpose,t.notes,t.points.length,t.id,t.hash].map(csvq).join(',')}).join('\n')+'\n','text/csv')};
+$('#bak').onclick=async()=>{const all=await DB.all();dl(`mileage-backup-${iso(Date.now()).slice(0,10)}.json`,JSON.stringify({format:'mileage-log-backup/1',exportedAt:iso(Date.now()),trips:all.filter(t=>t.status==='done')}),'application/json')};
+$('#restoreBtn').onclick=()=>$('#restore').click();
+$('#restore').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const j=JSON.parse(await file.text());const list=j.trips||(j.trip?[j.trip]:[]);let n=0;
+ for(const t of list){if(!t||!t.id||!Array.isArray(t.points))continue;t.points=t.points.map(({h,...p})=>p);delete t.miles;delete t.startedAtUtc;delete t.endedAtUtc;t.status='done';await DB.put(t);n++}
+ toast(`Restored ${n} trip${n===1?'':'s'}`);refreshList()}catch(err){toast('That file is not a Mileage Log backup')}e.target.value=''};
+
+/* ---------- verify ---------- */
+$('#vfile').onchange=async e=>{const file=e.target.files[0];if(!file)return;const out=$('#vout');out.innerHTML='<p class="note">Checking…</p>';
+ try{const j=JSON.parse(await file.text());const list=j.trips||(j.trip?[j.trip]:[]);if(!list.length)throw 0;const res=[];
+  for(const t of list){const P=(t.points||[]).map(({h,...p})=>p),given=(t.points||[]).map(p=>p.h);const c=await chain({...t,points:P});
+   let brk=-1;for(let i=0;i<P.length;i++)if(given[i]&&given[i]!==c.hs[i]){brk=i;break}
+   let mono=true,fast=0;for(let i=1;i<P.length;i++){if(P[i].t<=P[i-1].t)mono=false;const dt=(P[i].t-P[i-1].t)/1000;if(P[i].g===P[i-1].g&&dt>0&&hav(P[i-1],P[i])/dt>70)fast++}
+   const m=recompute(P),hashOk=c.final===t.hash&&brk<0,distOk=Math.abs(m-(t.meters||0))<1;
+   res.push(`<div class="card"><h2>${esc(t.purpose||'Trip')} · ${esc(dDate(t.startedAt))}</h2><table>
+   <tr><td>Hash chain</td><td class="${hashOk?'ok':'bad'}">${hashOk?'✓ Intact':'✗ Broken'+(brk>=0?` at point ${brk+1} (${esc(iso(P[brk].t))})`:' — final hash differs')}</td></tr>
+   <tr><td>Timestamps</td><td class="${mono?'ok':'bad'}">${mono?'✓ Strictly increasing':'✗ Out of order'}</td></tr>
+   <tr><td>Plausible motion</td><td class="${fast?'bad':'ok'}">${fast?`✗ ${fast} jumps over 155 mph`:'✓ No impossible jumps'}</td></tr>
+   <tr><td>Distance</td><td class="${distOk?'ok':'bad'}">${mi(m)} mi recomputed ${distOk?'✓ matches':'✗ stated '+esc(mi(t.meters||0))}</td></tr>
+   <tr><td>Window</td><td>${esc(iso(t.startedAt))} → ${esc(iso(t.endedAt))}</td></tr><tr><td>Points</td><td>${P.length}</td></tr></table></div>`)}
+  out.innerHTML=res.join('')}catch(err){out.innerHTML='<p class="bad">Could not read that file as a Mileage Log export.</p>'}e.target.value=''};
+
+/* ---------- navigation & boot ---------- */
+function show(v){for(const s of ['drive','trips','detail','verify'])$('#v-'+s).hidden=s!==v;
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===v||(v==='detail'&&b.dataset.v==='trips')));
+ if(v==='drive'&&dmap)setTimeout(()=>dmap.invalidateSize(),50);if(v==='trips')refreshList();window.scrollTo(0,0)}
+document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(b)show(b.dataset.v)};
+dmap=mkMap($('#map'));if(dmap)dline=L.layerGroup().addTo(dmap);else{$('#follow').hidden=true;svgRoute($('#map'),[])}
+(async()=>{try{const all=await DB.all();const a=all.find(t=>t.status==='active');if(a){trip=a;$('#purpose').value=a.purpose;$('#notes').value=a.notes||'';liveReset();toast('Unfinished trip recovered — tap Resume or Stop');gpsUI(null,'Paused — GPS off')}}catch(e){toast('Storage unavailable in this browser mode')}render();refreshList()})();
+}
+</script>
+</body></html>
